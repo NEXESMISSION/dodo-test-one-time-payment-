@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dodo One-Time Payment Demo</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #0b0f12; --fg: #e5e7eb; --red: #ef4444; --green: #22c55e; --muted: #9ca3af; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu; background: var(--bg); color: var(--fg); display: grid; min-height: 100vh; place-items: center; }
+    .card { width: 100%; max-width: 520px; padding: 24px; border: 1px solid #1f2937; border-radius: 16px; background: rgba(255,255,255,0.02); box-shadow: 0 10px 30px rgba(0,0,0,0.25); }
+    h1 { margin: 0 0 12px; font-size: 22px; }
+    p.lead { margin: 0 0 20px; color: var(--muted); }
+    .circle { width: 140px; height: 140px; border-radius: 50%; background: var(--red); margin: 20px auto; box-shadow: inset 0 0 24px rgba(0,0,0,0.35), 0 10px 20px rgba(0,0,0,0.25); transition: background 240ms ease; }
+    .circle.green { background: var(--green); }
+    .actions { display: flex; gap: 12px; justify-content: center; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+    button { appearance: none; border: 0; background: #2563eb; color: white; padding: 12px 18px; border-radius: 10px; cursor: pointer; font-weight: 600; }
+    button:disabled { background: #1f2937; cursor: not-allowed; }
+    .status { text-align: center; margin-top: 10px; color: var(--muted); font-size: 14px; }
+    .small { font-size: 12px; color: var(--muted); text-align: center; margin-top: 16px; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Demo Purchase</h1>
+    <p class="lead">Click the button to pay. The red circle turns green after a successful payment.</p>
+    <div id="circle" class="circle" role="img" aria-label="Payment status indicator"></div>
+    <div class="actions">
+      <button id="buyBtn" type="button">Buy Now</button>
+      <button id="cancelBtn" type="button" style="background: #dc2626;">Cancel Payment</button>
+    </div>
+    <div id="status" class="status">Status: Not paid</div>
+    <div class="small">This is a sandbox demo using Dodo Payments.</div>
+  </main>
+  <script>
+  (function() {
+    const qs = new URLSearchParams(window.location.search);
+    const circle = document.getElementById('circle');
+    const statusEl = document.getElementById('status');
+    const buyBtn = document.getElementById('buyBtn');
+    const cancelBtn = document.getElementById('cancelBtn');
+
+    function setCircle(status, source) {
+      if (status && status.toLowerCase() === 'succeeded') {
+        circle.classList.add('green');
+        statusEl.textContent = 'Status: Succeeded' + (source ? ' (' + source + ')' : '');
+        // Save successful payment status to localStorage
+        localStorage.setItem('paymentStatus', 'succeeded');
+        localStorage.setItem('paymentSource', source || 'unknown');
+      } else if (status && status.toLowerCase() === 'processing') {
+        circle.classList.remove('green');
+        statusEl.textContent = 'Status: Processing' + (source ? ' (' + source + ')' : '');
+        localStorage.setItem('paymentStatus', 'processing');
+      } else if (status && (status.toLowerCase() === 'failed' || status.toLowerCase() === 'cancelled')) {
+        circle.classList.remove('green');
+        statusEl.textContent = 'Status: ' + status.charAt(0).toUpperCase() + status.slice(1).toLowerCase() + (source ? ' (' + source + ')' : '');
+        localStorage.setItem('paymentStatus', status.toLowerCase());
+      } else {
+        circle.classList.remove('green');
+        statusEl.textContent = 'Status: Not paid';
+        localStorage.removeItem('paymentStatus');
+        localStorage.removeItem('paymentSource');
+      }
+    }
+
+    async function checkStatus(id, sourceHint) {
+      try {
+        const r = await fetch('/api/payment-status/' + encodeURIComponent(id));
+        if (!r.ok) throw new Error('status http ' + r.status);
+        const data = await r.json();
+        setCircle(data.status, data.source || sourceHint || 'api');
+        if (data.status && data.status.toLowerCase() !== 'succeeded') {
+          // optionally poll again for processing states
+          setTimeout(() => checkStatus(id, 'poll'), 3000);
+        }
+      } catch (e) {
+        console.warn('status check failed:', e.message);
+      }
+    }
+
+    async function buyNow() {
+      buyBtn.disabled = true;
+      try {
+        const r = await fetch('/api/create-payment', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        });
+        if (!r.ok) throw new Error('create http ' + r.status);
+        const data = await r.json();
+        if (data.payment_id) {
+          sessionStorage.setItem('lastPaymentId', data.payment_id);
+        }
+        if (data.url) {
+          window.location.href = data.url;
+        } else {
+          throw new Error('no url in response');
+        }
+      } catch (e) {
+        buyBtn.disabled = false;
+        alert('Failed to start payment: ' + e.message);
+      }
+    }
+
+    buyBtn.addEventListener('click', buyNow);
+
+    // Cancel button handler - resets payment status
+    cancelBtn.addEventListener('click', function() {
+      localStorage.removeItem('paymentStatus');
+      localStorage.removeItem('paymentSource');
+      sessionStorage.removeItem('lastPaymentId');
+      setCircle(null, null);
+    });
+
+    // Check for saved payment status on page load
+    const savedStatus = localStorage.getItem('paymentStatus');
+    const savedSource = localStorage.getItem('paymentSource');
+    if (savedStatus) {
+      setCircle(savedStatus, savedSource || 'stored');
+    }
+
+    // Handle redirect parameters from Dodo: ?payment_id=...&status=succeeded
+    const redirId = qs.get('payment_id');
+    const redirStatus = qs.get('status');
+    if (redirStatus) {
+      setCircle(redirStatus, 'redirect');
+    }
+    if (redirId && (!redirStatus || redirStatus.toLowerCase() !== 'succeeded')) {
+      checkStatus(redirId, 'redirect');
+    } else if (!redirStatus && !savedStatus) {
+      // fallback to last known id if available (only if no saved status)
+      const last = sessionStorage.getItem('lastPaymentId');
+      if (last) {
+        checkStatus(last, 'session');
+      }
+    }
+
+    // Clean URL (remove query params) after processing
+    if (window.location.search) {
+      try { history.replaceState({}, '', window.location.pathname); } catch {}
+    }
+  })();
+  </script>
+</body>
+</html>
