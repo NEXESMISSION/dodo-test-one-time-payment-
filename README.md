@@ -35,6 +35,7 @@ npm install
 ```env
 DODO_API_KEY=your_test_api_key
 DODO_WEBHOOK_SECRET=your_webhook_secret
+DODO_API_BASE_URL=https://test.dodopayments.com
 PRODUCT_ID=your_product_id
 PORT=3000
 BASE_URL=http://localhost:3000
@@ -62,6 +63,7 @@ You **MUST** set these environment variables in Vercel:
 |----------|-------|---------|
 | `DODO_API_KEY` | Your Dodo Payments API Key | `rW5fgiNOVMXMUciK.r2ck2Sx...` |
 | `DODO_WEBHOOK_SECRET` | Your webhook secret | `whsec_VLdeNzaytIcy...` |
+| `DODO_API_BASE_URL` | API base URL | `https://test.dodopayments.com` |
 | `PRODUCT_ID` | Your product ID | `pdt_5tLxG63fiMSOduc1HtGFw` |
 | `BASE_URL` | Your Vercel deployment URL | `https://your-app.vercel.app` |
 | `DEFAULT_AMOUNT` | Amount in cents | `1000` (= $10.00) |
